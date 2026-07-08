@@ -18,126 +18,215 @@
     </div>
   </noscript>
   <script>/*SHIM_DT*/
-/* ══ dream.trailer 외부 shim (번들 미개조) ══
-   ① 소프트 비번 게이트(2580)  ② 이미지 다양화(Pexels 페이지 랜덤+80장)  ③ 무료 소스 추가(Openverse, 키 불필요, CORS 클린)
-   주입 위치: 바깥 <head> — 언패커가 document.documentElement.replaceWith로 같은 window에서 앱을 교체하므로
-   여기서 건 window.fetch 오버라이드가 스왑 후 앱의 Pexels 호출까지 관통한다. */
+/* ══ dream.trailer 외부 shim v2 (번들 미개조) ══
+   ① 소프트 비번 게이트(2580)
+   ② 이미지 멀티소스: Pexels·Unsplash·Pixabay·Wikimedia·Openverse 블렌드 (window.fetch 오버라이드)
+   ③ 카드별 소스 라벨(미리보기 전용 — 내보낸 이미지엔 없음: export는 canvas 별도 draw)
+   ④ 소스 토글 + 키 입력 패널(🎛) — 어느 소스 쓸지 직접 선택
+   주입: 바깥 <head>. 언패커가 documentElement.replaceWith(같은 window) → 오버라이드/폴링 유지. */
 (function(){
   "use strict";
-  var W = window;
+  var W = window, D = document;
+  function lsGet(k){ try{ return localStorage.getItem(k)||''; }catch(e){ return ''; } }
+  function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 
-  /* ── ① 소프트 비번 게이트 ── */
-  var GKEY = 'dt_gate_ok_2026', PIN = '2580';
-  function gated(){ try{ return localStorage.getItem(GKEY)==='1'; }catch(e){ return false; } }
+  /* ── ① 비번 게이트 ── */
+  var GKEY='dt_gate_ok_2026', PIN='2580';
+  function gated(){ return lsGet(GKEY)==='1'; }
   function buildGate(){
-    if (gated() || document.getElementById('dt-gate')) return;
-    var host = document.body || document.documentElement; if (!host) return;
-    var o = document.createElement('div');
-    o.id = 'dt-gate';
-    o.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#1b1b1f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Georgia,"Times New Roman",serif';
-    o.innerHTML =
-      '<div style="font-style:italic;font-size:34px;color:#fff;letter-spacing:1px">dream.trailer</div>'+
+    if(gated()||D.getElementById('dt-gate')) return;
+    var host=D.body||D.documentElement; if(!host) return;
+    var o=D.createElement('div'); o.id='dt-gate';
+    o.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#1b1b1f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-family:Georgia,"Times New Roman",serif';
+    o.innerHTML='<div style="font-style:italic;font-size:34px;color:#fff;letter-spacing:1px">dream.trailer</div>'+
       '<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:#9a9aa0;letter-spacing:3px">오늘을 살게 하는 단 한마디</div>'+
-      '<input id="dt-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="· · · ·" '+
-        'style="margin-top:6px;width:190px;padding:13px 16px;text-align:center;font:20px/1 -apple-system,sans-serif;letter-spacing:8px;color:#e8e4dc;background:#26262c;border:1px solid #34343c;border-radius:12px;outline:none">'+
+      '<input id="dt-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="· · · ·" style="margin-top:6px;width:190px;padding:13px 16px;text-align:center;font:20px/1 -apple-system,sans-serif;letter-spacing:8px;color:#e8e4dc;background:#26262c;border:1px solid #34343c;border-radius:12px;outline:none">'+
       '<div id="dt-pinmsg" style="height:16px;font:12px/1 -apple-system,sans-serif;color:#d8736b"></div>';
     host.appendChild(o);
-    var inp = o.querySelector('#dt-pin'), msg = o.querySelector('#dt-pinmsg');
+    var inp=o.querySelector('#dt-pin'), msg=o.querySelector('#dt-pinmsg');
     try{ inp.focus(); }catch(e){}
-    function submit(){
-      if (inp.value === PIN){ try{ localStorage.setItem(GKEY,'1'); }catch(e){} stop(); o.remove(); }
-      else { msg.textContent = '비밀번호가 달라요'; inp.value=''; o.animate&&o.animate([{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(0)'}],{duration:180}); }
-    }
-    inp.addEventListener('keydown', function(e){ if(e.key==='Enter') submit(); });
-    inp.addEventListener('input', function(){ if(inp.value.length>=4 && inp.value===PIN) submit(); });
+    function submit(){ if(inp.value===PIN){ lsSet(GKEY,'1'); stopGate(); o.remove(); } else { msg.textContent='비밀번호가 달라요'; inp.value=''; if(o.animate)o.animate([{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(0)'}],{duration:180}); } }
+    inp.addEventListener('keydown',function(e){ if(e.key==='Enter')submit(); });
+    inp.addEventListener('input',function(){ if(inp.value.length>=4&&inp.value===PIN)submit(); });
   }
-  var gtimer = null;
-  function stop(){ if(gtimer){ clearInterval(gtimer); gtimer=null; } }
-  if (!gated()){
-    // 언패커가 documentElement를 교체하면 오버레이가 사라지므로 짧게 폴링해 재부착
-    gtimer = setInterval(function(){ if(gated()){ stop(); return; } buildGate(); }, 250);
-    if (document.readyState !== 'loading') buildGate();
-    else document.addEventListener('DOMContentLoaded', buildGate);
-  }
+  var gTimer=null; function stopGate(){ if(gTimer){ clearInterval(gTimer); gTimer=null; } }
+  if(!gated()){ gTimer=setInterval(function(){ if(gated()){stopGate();return;} buildGate(); },250); if(D.readyState!=='loading')buildGate(); else D.addEventListener('DOMContentLoaded',buildGate); }
 
-  /* ── ②③ 이미지 소스 강화: window.fetch 오버라이드 ── */
+  /* ── 소스 설정 ── */
+  var SRC_META=[
+    {id:'pexels',   name:'Pexels',    color:'#05a081', key:null,               keyless:true},
+    {id:'unsplash', name:'Unsplash',  color:'#111827', key:'dt_unsplash_key',  link:'https://unsplash.com/developers'},
+    {id:'pixabay',  name:'Pixabay',   color:'#12b3c7', key:'dt_pixabay_key',   link:'https://pixabay.com/api/docs/'},
+    {id:'wikimedia',name:'Wikimedia', color:'#3366cc', key:null,               keyless:true, def:false},
+    {id:'openverse',name:'Openverse', color:'#cc2222', key:null,               keyless:true}
+  ];
+  function cfg(){ try{ return JSON.parse(lsGet('dt_sources')||'{}'); }catch(e){ return {}; } }
+  function srcDefault(id){ for(var i=0;i<SRC_META.length;i++){ if(SRC_META[i].id===id) return SRC_META[i].def!==false; } return true; }
+  function enabled(id){ var c=cfg(); return Object.prototype.hasOwnProperty.call(c,id)?c[id]!==false:srcDefault(id); } // Wikimedia만 기본 OFF
+  function rnd(n){ return 1+Math.floor(Math.random()*n); }
+  function shuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i];a[i]=a[j];a[j]=t; } return a; }
+  function mk(id,w,h,img){ return {id:id, width:w, height:h, src:{portrait:img,large:img,large2x:img,medium:img,original:img}}; }
+
   var _f = W.fetch ? W.fetch.bind(W) : null;
-  if (!_f) return;
-  function rnd(n){ return 1 + Math.floor(Math.random()*n); }
-  function shuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 
-  // Pexels: 페이지 랜덤 + per_page 80 (기존은 page1·30장 고정 → 같은 것만 나오던 원인)
-  async function pexels(kw, auth){
+  async function pexels(kw,auth){
+    if(!enabled('pexels')) return [];
     try{
       var url='https://api.pexels.com/v1/search?query='+encodeURIComponent(kw)+'&per_page=80&page='+rnd(5)+'&orientation=portrait';
-      var res=await _f(url,{headers:{Authorization:auth}});
-      if(!res.ok) return [];
+      var res=await _f(url,{headers:{Authorization:auth}}); if(!res.ok) return [];
       var d=await res.json(); return d.photos||[];
     }catch(e){ return []; }
   }
-  // Openverse: 키 불필요 + CC0/PDM(저작권 걱정 없음). staticflickr/wikimedia는 원본 URL(고해상·CORS 클린), 그 외는 openverse 썸네일 프록시(균일 CORS 클린)
-  async function openverse(kw){
-    try{
-      var url='https://api.openverse.org/v1/images/?q='+encodeURIComponent(kw)+'&page_size=20&page='+rnd(3)+'&license=cc0,pdm&mature=false';
-      var res=await _f(url);
-      if(!res.ok) return [];
-      var d=await res.json();
-      return (d.results||[]).map(function(r){
-        var host=''; try{ host=new URL(r.url).host; }catch(e){}
-        var direct=/(^|\.)(staticflickr\.com|wikimedia\.org)$/.test(host);
-        var img = direct ? r.url : r.thumbnail;
-        if(!img) return null;
-        return { id:'ov_'+r.id, width:r.width, height:r.height, src:{portrait:img,large:img,large2x:img,medium:img,original:img} };
-      }).filter(Boolean);
-    }catch(e){ return []; }
-  }
-  // Unsplash / Pixabay: 무료 키를 localStorage에 넣으면 자동 합류(없으면 조용히 건너뜀)
   async function unsplash(kw){
-    var k; try{ k=localStorage.getItem('dt_unsplash_key'); }catch(e){}
-    if(!k) return [];
+    var k=lsGet('dt_unsplash_key'); if(!k||!enabled('unsplash')) return [];
     try{
       var url='https://api.unsplash.com/search/photos?query='+encodeURIComponent(kw)+'&per_page=20&orientation=portrait&page='+rnd(4)+'&client_id='+k;
       var res=await _f(url); if(!res.ok) return [];
       var d=await res.json();
-      return (d.results||[]).map(function(r){ var img=r.urls&&(r.urls.regular||r.urls.full); return img?{id:'us_'+r.id,width:r.width,height:r.height,src:{portrait:img,large:img,large2x:img,medium:img,original:img}}:null; }).filter(Boolean);
+      return (d.results||[]).map(function(r){ var img=r.urls&&(r.urls.regular||r.urls.full); return img?mk('us_'+r.id,r.width,r.height,img):null; }).filter(Boolean);
     }catch(e){ return []; }
   }
   async function pixabay(kw){
-    var k; try{ k=localStorage.getItem('dt_pixabay_key'); }catch(e){}
-    if(!k) return [];
+    var k=lsGet('dt_pixabay_key'); if(!k||!enabled('pixabay')) return [];
     try{
       var url='https://pixabay.com/api/?key='+k+'&q='+encodeURIComponent(kw)+'&image_type=photo&orientation=vertical&per_page=40&page='+rnd(3)+'&safesearch=true';
       var res=await _f(url); if(!res.ok) return [];
       var d=await res.json();
-      return (d.hits||[]).map(function(h){ var img=h.largeImageURL||h.webformatURL; return img?{id:'pb_'+h.id,width:h.imageWidth,height:h.imageHeight,src:{portrait:img,large:img,large2x:img,medium:img,original:img}}:null; }).filter(Boolean);
+      return (d.hits||[]).map(function(h){ var img=h.largeImageURL||h.webformatURL; return img?mk('pb_'+h.id,h.imageWidth,h.imageHeight,img):null; }).filter(Boolean);
+    }catch(e){ return []; }
+  }
+  async function wikimedia(kw){
+    if(!enabled('wikimedia')) return [];
+    try{
+      var url='https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch='+encodeURIComponent(kw)+'&gsrnamespace=6&gsrlimit=15&gsroffset='+((rnd(4)-1)*15)+'&prop=imageinfo&iiprop=url|mime&iiurlwidth=1080&format=json&origin=*';
+      var res=await _f(url); if(!res.ok) return [];
+      var d=await res.json(); var pages=(d.query&&d.query.pages)||{};
+      return Object.keys(pages).map(function(k){
+        var ii=pages[k].imageinfo&&pages[k].imageinfo[0]; if(!ii||!ii.thumburl) return null;
+        if(ii.mime&&!/jpeg|jpg|png/i.test(ii.mime)) return null;
+        return mk('wm_'+k, ii.thumbwidth, ii.thumbheight, ii.thumburl);
+      }).filter(Boolean);
+    }catch(e){ return []; }
+  }
+  async function openverse(kw){
+    if(!enabled('openverse')) return [];
+    try{
+      var url='https://api.openverse.org/v1/images/?q='+encodeURIComponent(kw)+'&page_size=20&page='+rnd(3)+'&license=cc0,pdm&mature=false';
+      var res=await _f(url); if(!res.ok) return [];
+      var d=await res.json();
+      return (d.results||[]).map(function(r){
+        var host=''; try{ host=new URL(r.url).host; }catch(e){}
+        var direct=/(^|\.)(staticflickr\.com|wikimedia\.org)$/.test(host);
+        var img=direct?r.url:r.thumbnail; if(!img) return null;
+        return mk('ov_'+r.id, r.width, r.height, img);
+      }).filter(Boolean);
     }catch(e){ return []; }
   }
 
   async function enriched(u, init){
     var kw='', auth='';
-    try{ kw = new URL(u).searchParams.get('query') || ''; }catch(e){}
-    try{
-      if(init && init.headers){
-        auth = (typeof init.headers.get==='function') ? (init.headers.get('Authorization')||'') : (init.headers.Authorization||init.headers.authorization||'');
-      }
-    }catch(e){}
-    var groups = await Promise.all([ pexels(kw,auth), openverse(kw), unsplash(kw), pixabay(kw) ]);
-    var photos = shuffle([].concat.apply([], groups));
-    // 하나도 못 가져오면 원 요청으로 폴백(앱 자체 picsum 폴백까지 살림)
-    if(!photos.length){ try{ return await _f(u, init); }catch(e){} }
-    return new Response(JSON.stringify({ photos:photos, page:1, per_page:photos.length, total_results:photos.length }),
-      { status:200, headers:{'Content-Type':'application/json'} });
+    try{ kw=new URL(u).searchParams.get('query')||''; }catch(e){}
+    try{ if(init&&init.headers){ auth=(typeof init.headers.get==='function')?(init.headers.get('Authorization')||''):(init.headers.Authorization||init.headers.authorization||''); } }catch(e){}
+    var groups=await Promise.all([ pexels(kw,auth), unsplash(kw), pixabay(kw), wikimedia(kw), openverse(kw) ]);
+    var photos=shuffle([].concat.apply([],groups));
+    if(!photos.length){ try{ return await _f(u,init); }catch(e){} }
+    return new Response(JSON.stringify({photos:photos,page:1,per_page:photos.length,total_results:photos.length}),{status:200,headers:{'Content-Type':'application/json'}});
+  }
+  if(_f){
+    W.fetch=function(input,init){
+      try{ var u=(typeof input==='string')?input:(input&&input.url)||''; if(u.indexOf('api.pexels.com/v1/search')>-1) return enriched(u,init); }catch(e){}
+      return _f(input,init);
+    };
   }
 
-  W.fetch = function(input, init){
-    try{
-      var u = (typeof input==='string') ? input : (input && input.url) || '';
-      if (u.indexOf('api.pexels.com/v1/search') > -1) return enriched(u, init);
-    }catch(e){}
-    return _f(input, init);
-  };
-})();
+  /* ── ③ 카드별 소스 라벨(미리보기 전용) ── */
+  function srcOf(host){
+    if(/(^|\.)pexels\.com$/.test(host)) return SRC_META[0];
+    if(/(^|\.)unsplash\.com$/.test(host)) return SRC_META[1];
+    if(/(^|\.)pixabay\.com$/.test(host)) return SRC_META[2];
+    if(/(^|\.)wikimedia\.org$/.test(host)) return SRC_META[3];
+    if(/(^|\.)(staticflickr\.com|openverse\.org)$/.test(host)) return SRC_META[4];
+    if(/(^|\.)picsum\.photos$/.test(host)) return {name:'Picsum',color:'#888'};
+    return {name:host||'?',color:'#666'};
+  }
+  function tagCards(){
+    var imgs=D.images; if(!imgs) return;
+    for(var i=0;i<imgs.length;i++){
+      var im=imgs[i], src=im.currentSrc||im.src||'';
+      if(!/^https?:/.test(src)) continue;
+      var st; try{ st=getComputedStyle(im); }catch(e){ continue; }
+      if(st.objectFit!=='cover') continue;                 // 카드 배경 이미지만
+      var card=im.parentElement, guard=0;
+      while(card&&guard++<6){ var cs=getComputedStyle(card); if(cs.position==='relative') break; card=card.parentElement; }
+      if(!card) continue;
+      var host=''; try{ host=new URL(src).host; }catch(e){}
+      var meta=srcOf(host);
+      var lab=card.querySelector(':scope > .dt-srclabel');
+      if(!lab){ lab=D.createElement('div'); lab.className='dt-srclabel';
+        lab.style.cssText='position:absolute;bottom:7px;left:7px;z-index:9;pointer-events:none;font:600 9.5px/1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.04em;color:#fff;padding:2.5px 7px;border-radius:7px;background:rgba(0,0,0,0.55);backdrop-filter:blur(4px);display:flex;align-items:center;gap:5px';
+        card.appendChild(lab);
+      }
+      if(lab.dataset.host!==host){ lab.dataset.host=host;
+        lab.innerHTML='<span style="width:6px;height:6px;border-radius:50%;background:'+(meta.color||'#888')+'"></span>'+(meta.name||'?');
+      }
+    }
+  }
+  var tagT=null;
+  function scheduleTag(){ if(tagT) return; tagT=setTimeout(function(){ tagT=null; try{tagCards();}catch(e){} },350); }
 
+  /* ── ④ 소스 설정 패널(🎛) ── */
+  function buildPanelBtn(){
+    if(!gated()||D.getElementById('dt-srcbtn')||!D.body) return;
+    var b=D.createElement('button'); b.id='dt-srcbtn'; b.title='이미지 소스 선택';
+    b.textContent='🎛 소스';
+    b.style.cssText='position:fixed;left:14px;bottom:14px;z-index:2147483000;font:600 12px/1 -apple-system,BlinkMacSystemFont,sans-serif;color:#e8e4dc;background:#26262c;border:1px solid #34343c;border-radius:20px;padding:9px 14px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.4)';
+    b.onclick=openPanel; D.body.appendChild(b);
+  }
+  function openPanel(){
+    if(D.getElementById('dt-srcpanel')) return;
+    var c=cfg();
+    var ov=D.createElement('div'); ov.id='dt-srcpanel';
+    ov.style.cssText='position:fixed;inset:0;z-index:2147483200;background:rgba(10,10,12,.55);display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif';
+    var rows=SRC_META.map(function(m){
+      var on=enabled(m.id);
+      var keyInput;
+      if(m.key){
+        var kv=lsGet(m.key).split('"').join('&quot;');
+        var linkHtml=m.link?('<a href="'+m.link+'" target="_blank" style="font-size:11px;color:#8b8fd0;margin-left:8px;white-space:nowrap">키 발급↗</a>'):'';
+        keyInput='<input data-key="'+m.key+'" type="text" value="'+kv+'" placeholder="'+m.name+' API 키" style="flex:1;min-width:0;margin-left:8px;padding:7px 9px;font:12px -apple-system,sans-serif;color:#e8e4dc;background:#1f1f22;border:1px solid #34343c;border-radius:8px;outline:none">'+linkHtml;
+      } else {
+        keyInput='<span style="flex:1;font-size:11px;color:#77777e;margin-left:8px">키 불필요</span>';
+      }
+      return '<div style="display:flex;align-items:center;padding:9px 0;border-bottom:1px solid #2a2a30">'+
+        '<label style="display:flex;align-items:center;gap:8px;min-width:118px;cursor:pointer;color:#e8e4dc;font-size:13px;font-weight:600">'+
+        '<input type="checkbox" data-src="'+m.id+'" '+(on?'checked':'')+' style="width:16px;height:16px;accent-color:'+m.color+'">'+
+        '<span style="width:8px;height:8px;border-radius:50%;background:'+m.color+';display:inline-block"></span>'+m.name+'</label>'+keyInput+'</div>';
+    }).join('');
+    ov.innerHTML='<div style="width:min(520px,92vw);max-height:86vh;overflow:auto;background:#202024;border:1px solid #34343c;border-radius:16px;padding:22px 22px 18px;box-shadow:0 12px 48px rgba(0,0,0,.6)">'+
+      '<div style="font-size:16px;font-weight:800;color:#fff;margin-bottom:3px">🎛 이미지 소스 선택</div>'+
+      '<div style="font-size:12px;color:#9a9aa0;margin-bottom:14px;line-height:1.5">쓸 소스를 켜고 끄세요. Unsplash·Pixabay는 무료 키를 붙여넣으면 합류합니다. 카드 좌하단에 실제 사용된 소스가 표시돼요(내보낸 이미지엔 안 들어감).</div>'+
+      rows+
+      '<div style="display:flex;gap:9px;margin-top:16px;justify-content:flex-end">'+
+      '<button id="dt-pnl-cancel" style="padding:9px 15px;font:600 13px -apple-system,sans-serif;color:#9a9aa0;background:transparent;border:1px solid #34343c;border-radius:9px;cursor:pointer">닫기</button>'+
+      '<button id="dt-pnl-save" style="padding:9px 17px;font:700 13px -apple-system,sans-serif;color:#1b1b1f;background:#c9b079;border:0;border-radius:9px;cursor:pointer">적용(새로고침)</button></div></div>';
+    D.body.appendChild(ov);
+    ov.addEventListener('click',function(e){ if(e.target===ov||e.target.id==='dt-pnl-cancel') ov.remove(); });
+    ov.querySelector('#dt-pnl-save').onclick=function(){
+      var nc={};
+      ov.querySelectorAll('[data-src]').forEach(function(cb){ nc[cb.dataset.src]=cb.checked; });
+      lsSet('dt_sources',JSON.stringify(nc));
+      ov.querySelectorAll('[data-key]').forEach(function(inp){ var v=inp.value.trim(); if(v)lsSet(inp.dataset.key,v); else { try{localStorage.removeItem(inp.dataset.key);}catch(e){} } });
+      W.location.reload();
+    };
+  }
+
+  /* ── 부팅 후 유지: 관찰자 + 폴링(문서 스왑 대비) ── */
+  function ensureUI(){ buildPanelBtn(); scheduleTag(); }
+  var mo=new MutationObserver(scheduleTag);
+  function startObserve(){ try{ mo.observe(D.documentElement||D,{subtree:true,childList:true,attributes:true,attributeFilter:['src']}); }catch(e){} }
+  setInterval(ensureUI,700);
+  if(D.readyState!=='loading'){ startObserve(); ensureUI(); } else D.addEventListener('DOMContentLoaded',function(){ startObserve(); ensureUI(); });
+})();
   </script>
 </head>
 <body>
